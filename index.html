@@ -314,9 +314,10 @@ function studioBg(x,hy,C){
   if(sy<1920){const y0=Math.max(sy,0),f=x.createLinearGradient(0,y0,0,y0+700);f.addColorStop(0,'#cbc8c2');f.addColorStop(1,'#9b978f');x.fillStyle=f;x.fillRect(0,y0,1080,1920-y0);
    const gl=x.createRadialGradient(700,y0+60*z,0,700,y0+60*z,700*z);gl.addColorStop(0,'rgba(255,255,255,.45)');gl.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=gl;x.fillRect(0,y0,1080,1920-y0);
    x.fillStyle='rgba(255,255,255,.55)';x.fillRect(0,sy-1.5*z,1080,3*z)}}}
-function makeRenderer(w,h){
+function makeRenderer(w,h,opt={}){
  const out=document.createElement('canvas');out.width=w;out.height=h;out.className='pv';const x=out.getContext('2d');
- const r=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});r.setSize(w,h,false);r.setClearColor(0,0);
+ const aa=opt.aa!==false,r=new THREE.WebGLRenderer({alpha:true,antialias:aa,preserveDrawingBuffer:false});r.setSize(w,h,false);r.setClearColor(0,0);
+ const dbg=r.getContext().getExtension('WEBGL_debug_renderer_info'),gpu=dbg?String(r.getContext().getParameter(dbg.UNMASKED_RENDERER_WEBGL)):'';
  const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(2*Math.atan(960/2200)*180/Math.PI,1080/1920,10,6000);cam.position.z=2200;
  const amb=new THREE.AmbientLight(0xffffff,.6);sc.add(amb);let envOn=false;
  [[-600,900,1500,.9,0xffffff],[800,-400,-1200,.35,0xaaccff],[0,600,-1500,.3,0xffffff],[900,300,1200,.35,0xffffff]].forEach(([a,b,c,i,col])=>{const l=new THREE.DirectionalLight(col,i);l.position.set(a,b,c);sc.add(l)});
@@ -358,7 +359,8 @@ function makeRenderer(w,h){
   if(L.glint){const[g0,g1,ax,ay,bx,by]=L.glint,u=(t-g0)/(g1-g0);if(u>0&&u<1){const gx=lerp(ax,bx,u),gy=lerp(ay,by,u),gg=x.createRadialGradient(gx,gy,0,gx,gy,150);
    gg.addColorStop(0,'rgba(255,255,255,'+(.85*Math.sin(u*Math.PI))+')');gg.addColorStop(1,'rgba(255,255,255,0)');x.save();x.globalCompositeOperation='lighter';x.fillStyle=gg;x.fillRect(gx-150,gy-150,300,300);x.restore()}}
   X.forEach(text)}
- return{out,render}}
+ const dispose=()=>{active.forEach(g=>sc.remove(g));active=[];r.dispose();try{r.forceContextLoss()}catch(e){}};
+ return{out,render,aa,gpu,dispose}}
 
 /* ZIP (sem compressão) para sequências PNG */
 const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -396,11 +398,12 @@ const nameOf=id=>(ITEMS.find(i=>i.id===id)||{}).n||'';
 const needs2=()=>S.tpl==='par'||!!(TPL[S.tpl]&&TPL[S.tpl].d.some(d=>d.i===2));
 S.tpl='pg_float';
 let screen='home',busy=false,hasImg=false,tab='Todas',t0=performance.now();
-const X={q:'540',f:'30',m:'4'},pv=makeRenderer(540,960);
-let R1080=null;const getR=(w,h)=>w===540?pv:(R1080||(R1080=makeRenderer(1080,1920)));
+const X={q:'540',f:'30',m:'3',l:'bal',a:'auto',e:'auto'},pv=makeRenderer(540,960);
+X.l=/Intel|UHD|Iris|Mali|Adreno/i.test(pv.gpu)?'soft':'bal';
+let R1080=null;const getR=(w,h,aa)=>w===540?pv:(R1080&&R1080.aa===aa?R1080:(R1080&&R1080.dispose(),R1080=makeRenderer(1080,1920,{aa})));
 const thumbs={};
 
-(function loop(){if(!busy&&screen!=='home')pv.render(((performance.now()-t0)/1000)%T);requestAnimationFrame(loop)})();
+let lastDraw=0;(function loop(now){if(!busy&&screen!=='home'&&now-lastDraw>=32){lastDraw=now;pv.render(((performance.now()-t0)/1000)%T)}requestAnimationFrame(loop)})(0);
 function fit(){const st=screen==='prev'?$('stagePrev'):screen==='edit'?$('stageEdit'):null;if(!st)return;
  const r=st.getBoundingClientRect(),sz=Math.max(60,Math.min(r.width-24,(r.height-16)*9/16));pv.out.style.width=sz+'px';pv.out.style.height=(sz*16/9)+'px'}
 ['stagePrev','stageEdit'].forEach(id=>new ResizeObserver(fit).observe($(id)));
@@ -438,7 +441,14 @@ function panel(p){
   '<label class="row"><input type="checkbox" id="tr"'+(S.tr?' checked':'')+'> Fundo transparente (exporta PNGs em ZIP)</label>'+
   '<label class="field">Título<input type="text" id="ti" value="'+esc(S.title)+'"></label><label class="field">Subtítulo<input type="text" id="su" value="'+esc(S.sub)+'"></label>';
  if(p==='anim')return '<h3>Animações</h3><div class="hs">'+ITEMS.map(i=>'<button class="mini'+(i.id===S.tpl?' on':'')+'" data-t="'+i.id+'"><canvas width="270" height="480"></canvas><span>'+i.n+'</span></button>').join('')+'</div>';
- if(p==='export')return '<h3>Exportar</h3><label class="field">Qualidade<select id="xq"><option value="540">Rápida (540×960)</option><option value="1080">Completa (1080×1920)</option></select></label><label class="field">Fluidez<select id="xf"><option value="30">30 fps</option><option value="60">60 fps (mais fluido)</option></select></label><label class="field">Desfocagem de movimento<select id="xm"><option value="1">Desligada</option><option value="4">Suave (4 amostras)</option><option value="8">Alta (8 amostras)</option></select></label><button class="cta" id="xgo">'+(S.tr?'Gerar sequência PNG (ZIP)':'Gerar MP4')+'</button><progress id="xbar" hidden></progress><div id="xres"></div>';
+ if(p==='export')return '<h3>Exportar</h3><p class="hint">GPU: '+esc(pv.gpu||'desconhecida')+(X.l==='soft'?' — placa integrada: recomendo manter a carga em «Suave».':'')+'</p>'+
+  '<label class="field">Qualidade<select id="xq"><option value="540">Rápida (540×960)</option><option value="1080">Completa (1080×1920)</option></select></label>'+
+  '<label class="field">Carga da GPU<select id="xl"><option value="max">Máxima (mais rápido, GPU a 100%)</option><option value="bal">Equilibrada (recomendado)</option><option value="soft">Suave (mais estável e fresco)</option></select></label>'+
+  '<label class="field">Fluidez<select id="xf"><option value="30">30 fps</option><option value="60">60 fps (mais fluido, ×2 de carga)</option></select></label>'+
+  '<label class="field">Desfocagem de movimento<select id="xm"><option value="1">Desligada</option><option value="3">Suave (3 amostras)</option><option value="6">Alta (6 amostras)</option></select></label>'+
+  '<label class="field">Arestas suaves (MSAA)<select id="xa"><option value="auto">Automático (desligado a 1080p)</option><option value="on">Ligado</option><option value="off">Desligado</option></select></label>'+
+  '<label class="field">Codificador de vídeo<select id="xe"><option value="auto">Automático (GPU)</option><option value="soft">Software (CPU — evita o codificador da GPU)</option></select></label>'+
+  '<button class="cta" id="xgo">'+(S.tr?'Gerar sequência PNG (ZIP)':'Gerar MP4')+'</button><button class="chip" id="xcancel" hidden style="justify-content:center">Cancelar</button><progress id="xbar" hidden></progress><div class="hint" id="xinfo"></div><div id="xres"></div>';
  return ''}
 function readImg(f,key){if(!f)return;const im=new Image();im.onload=()=>{S[key]=im;hasImg=true;$('ov').hidden=true;toast('Imagem aplicada.')};im.src=URL.createObjectURL(f)}
 async function setGlb(buf,name){
@@ -467,7 +477,7 @@ function bind(p){
  if(p==='anim'){qa('.mini').forEach(b=>{drawThumb(b.querySelector('canvas'),b.dataset.t);b.onclick=()=>{S.tpl=b.dataset.t;t0=performance.now();redo()}});
   const on=q('.mini.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'})}
  if(p==='export'){
-  [['xq','q'],['xf','f'],['xm','m']].forEach(([id,k])=>{const e=q('#'+id);e.value=X[k];e.onchange=()=>X[k]=e.value});
+  [['xq','q'],['xf','f'],['xm','m'],['xl','l'],['xa','a'],['xe','e']].forEach(([id,k])=>{const e=q('#'+id);e.value=X[k];e.onchange=()=>X[k]=e.value});
   q('#xgo').onclick=doExport}
 }
 $('bd').onclick=closeSheet;
@@ -477,37 +487,48 @@ $('ov').onclick=()=>openSheet('upload');
 $('pvBack').onclick=()=>go('home');$('edBack').onclick=()=>go('prev');$('use').onclick=()=>go('edit');
 
 /* exportação (MP4 com WebCodecs, ou sequência PNG se o fundo for transparente) */
+let abort=false;
+const LOAD={max:0,bal:.7,soft:1.6},fmtT=sec=>sec>=60?Math.floor(sec/60)+' min '+Math.round(sec%60)+' s':Math.round(sec)+' s';
 async function doExport(){
- const q=s=>$('sbody').querySelector(s),res=q('#xres'),bar=q('#xbar'),go_=q('#xgo');
+ const q=s=>$('sbody').querySelector(s),res=q('#xres'),bar=q('#xbar'),go_=q('#xgo'),can=q('#xcancel'),inf=q('#xinfo');
  if(!S.tr&&(!window.VideoEncoder||!window.Mp4Muxer)){toast('Este browser não suporta exportação MP4 (precisa de WebCodecs). Usa Chrome, Edge ou Safari recente.',7000);return}
- busy=true;go_.disabled=true;bar.hidden=false;bar.value=0;res.innerHTML='';
+ busy=true;abort=false;go_.disabled=true;bar.hidden=false;bar.value=0;can.hidden=false;can.onclick=()=>{abort=true;inf.textContent='A cancelar…'};res.innerHTML='';
+ let enc=null;
  try{
   await document.fonts.load('800 96px Inter');await document.fonts.load('500 44px Inter');
-  const full=X.q==='1080',w=full?1080:540,h=full?1920:960,r=getR(w,h),fps=+X.f,mbN=+X.m;
+  const full=X.q==='1080',w=full?1080:540,h=full?1920:960,fps=+X.f,mbN=+X.m,ratio=LOAD[X.l]??.7;
+  const aa=X.a==='on'?true:X.a==='off'?false:!full,r=getR(w,h,aa);
   const acc=document.createElement('canvas');acc.width=w;acc.height=h;const ax=acc.getContext('2d');
   const grab=t=>{if(mbN<=1){r.render(t);return r.out}
    for(let j=0;j<mbN;j++){r.render(clamp(t+((j+.5)/mbN-.5)*.5/fps,0,T));if(j===0)ax.clearRect(0,0,w,h);ax.globalAlpha=1/(j+1);ax.drawImage(r.out,0,0)}
    ax.globalAlpha=1;return acc};
-  const N=T*fps,wait=ms=>new Promise(rs=>setTimeout(rs,ms));
+  const N=T*fps,wait=ms=>new Promise(rs=>setTimeout(rs,ms)),t00=performance.now();
+  const step=async(i,used)=>{if(abort)throw new Error('Cancelado.');await wait(Math.min(250,used*ratio));
+   if(i%5===0){bar.value=i/N;const el=(performance.now()-t00)/1000;inf.textContent='A gerar… '+Math.round(100*i/N)+'%'+(i>10?' · faltam ~'+fmtT(el/(i+1)*(N-i-1)):'')}};
   const mkBtn=(label,fn)=>{const b=document.createElement('button');b.className='cta';b.textContent=label;b.onclick=fn;return b};
-  if(S.tr){const files=[];
-   for(let i=0;i<N;i++){const cv=grab(i/fps),bl=await new Promise(rs=>cv.toBlob(rs,'image/png'));files.push({name:'frame_'+String(i).padStart(4,'0')+'.png',data:new Uint8Array(await bl.arrayBuffer())});if(i%5===0){bar.value=i/N;await wait(0)}}
+  if(S.tr){
+   if(full)toast('PNGs a 1080p ocupam muita memória. Se o browser falhar, usa a qualidade rápida.',6000);
+   const files=[];
+   for(let i=0;i<N;i++){const ts=performance.now(),cv=grab(i/fps),bl=await new Promise(rs=>cv.toBlob(rs,'image/png'));files.push({name:'frame_'+String(i).padStart(4,'0')+'.png',data:new Uint8Array(await bl.arrayBuffer())});await step(i,performance.now()-ts)}
    const zb=zip(files),info=document.createElement('div');info.className='hint';info.textContent=N+' frames PNG transparentes a '+fps+' fps ('+w+'×'+h+')';
    res.append(info,mkBtn('Guardar ZIP ('+(zb.size/1048576).toFixed(1)+' MB)',()=>saveBlob(zb,'promo-frames.zip')));return}
-  const cfg={codec:'avc1.640032',width:w,height:h,bitrate:(full?10e6:4e6)*(fps>30?1.6:1),framerate:fps};
-  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw new Error('H.264 não suportado a esta resolução neste browser. Tenta a qualidade rápida.');
+  const soft=X.e==='soft',kbps=(full?10e6:4e6)*(fps>30?1.6:1),codecs=soft?['avc1.42002a','avc1.4d002a','avc1.640032']:['avc1.640032','avc1.4d0032','avc1.42002a'];
+  let cfg=null;
+  for(const c of codecs){const k={codec:c,width:w,height:h,bitrate:kbps,framerate:fps,...(soft?{hardwareAcceleration:'prefer-software'}:{})};if((await VideoEncoder.isConfigSupported(k)).supported){cfg=k;break}}
+  if(!cfg)throw new Error('H.264 não suportado a esta resolução neste browser. Tenta a qualidade rápida'+(soft?' ou o codificador automático.':'.'));
   const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:w,height:h},fastStart:'in-memory'});
-  let err=null;const enc=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>err=e});enc.configure(cfg);
+  let err=null;enc=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>err=e});enc.configure(cfg);
   for(let i=0;i<N;i++){
-   if(err)throw err;const cv=grab(i/fps),vf=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(vf,{keyFrame:i%fps===0});vf.close();
-   while(enc.encodeQueueSize>4)await wait(5);
-   if(i%5===0){bar.value=i/N;await wait(0)}}
+   if(err)throw err;const ts=performance.now(),cv=grab(i/fps),vf=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(vf,{keyFrame:i%fps===0});vf.close();
+   while(enc.encodeQueueSize>3)await wait(5);
+   await step(i,performance.now()-ts)}
   await enc.flush();mux.finalize();
   const blob=new Blob([mux.target.buffer],{type:'video/mp4'}),v=document.createElement('video');
   v.src=URL.createObjectURL(blob);v.controls=true;v.loop=true;v.playsInline=true;v.autoplay=true;v.muted=true;
+  inf.textContent='Concluído em '+fmtT((performance.now()-t00)/1000)+'.';
   res.append(v,mkBtn('Guardar MP4 ('+(blob.size/1048576).toFixed(1)+' MB)',()=>saveBlob(blob,'promo.mp4')));
- }catch(e){toast('Erro: '+(e.message||e),7000)}
- finally{busy=false;go_.disabled=false;bar.hidden=true}
+ }catch(e){inf.textContent='';toast(e.message==='Cancelado.'?'Exportação cancelada.':'Erro: '+(e.message||e),7000)}
+ finally{try{if(enc&&enc.state!=='closed')enc.close()}catch(_){}busy=false;go_.disabled=false;bar.hidden=true;can.hidden=true}
 }
 
 renderGrid();go('home');makeThumbs();
