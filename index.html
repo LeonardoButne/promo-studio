@@ -94,7 +94,6 @@ progress{width:100%}#xres{display:flex;flex-direction:column;gap:10px;align-item
  <div class="toast" id="toast"></div>
 </div>
 
-<script>window.__HAS_MODEL='models/iphone15pro.glb'</script>
 <script>
 const T=10,FPS=30,ASP=2532/1170,$=id=>document.getElementById(id);
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t;
@@ -401,7 +400,8 @@ let screen='home',busy=false,hasImg=false,tab='Todas',t0=performance.now();
 const X={q:'540',f:'30',m:'3',l:'bal',a:'auto',e:'auto'},pv=makeRenderer(540,960);
 X.l=/Intel|UHD|Iris|Mali|Adreno/i.test(pv.gpu)?'soft':'bal';
 let R1080=null;const getR=(w,h,aa)=>w===540?pv:(R1080&&R1080.aa===aa?R1080:(R1080&&R1080.dispose(),R1080=makeRenderer(1080,1920,{aa})));
-const thumbs={};
+const thumbs={};let MODELS=[];
+fetch('models/models.json').then(r=>r.ok?r.json():[]).then(j=>{MODELS=(Array.isArray(j)?j:[]).filter(m=>m&&m.name&&m.file)}).catch(()=>{});
 
 let lastDraw=0;(function loop(now){if(!busy&&screen!=='home'&&now-lastDraw>=32){lastDraw=now;pv.render(((performance.now()-t0)/1000)%T)}requestAnimationFrame(loop)})(0);
 function fit(){const st=screen==='prev'?$('stagePrev'):screen==='edit'?$('stageEdit'):null;if(!st)return;
@@ -434,7 +434,7 @@ async function makeThumbs(){
 const chip=(on,at,l)=>'<button class="chip'+(on?' on':'')+'" '+at+'>'+l+'</button>';
 function panel(p){
  if(p==='upload')return '<h3>Imagens do ecrã</h3><label class="drop"><input type="file" id="f1" accept="image/*" hidden>Escolher screenshot</label>'+(needs2()?'<label class="drop"><input type="file" id="f2" accept="image/*" hidden>Escolher 2.ª screenshot</label>':'')+'<p class="hint">PNG, JPG ou WebP. Vídeo no ecrã: em breve.</p>';
- if(p==='device')return '<h3>Dispositivo</h3><div class="chips">'+chip(S.dev==='iphone','data-dev="iphone"','iPhone')+chip(S.dev==='android','data-dev="android"','Android')+(window.__HAS_MODEL?chip(S.dev==='glb'&&S.glbName==='iPhone 15 Pro','data-dev="model"','iPhone 15 Pro 3D'):'')+'<label class="chip">Importar .glb<input type="file" id="glbf" accept=".glb,model/gltf-binary" hidden></label></div>'+
+ if(p==='device')return '<h3>Dispositivo</h3><div class="chips">'+chip(S.dev==='iphone','data-dev="iphone"','iPhone')+chip(S.dev==='android','data-dev="android"','Android')+MODELS.map((m,i)=>chip(S.dev==='glb'&&S.glbName===m.name,'data-model="'+i+'"',esc(m.name)+' 3D')).join('')+'<label class="chip">Importar .glb<input type="file" id="glbf" accept=".glb,model/gltf-binary" hidden></label></div>'+
   (S.dev==='glb'?'<label class="row"><input type="checkbox" id="gflip"'+(S.glbFlip?' checked':'')+'> Inverter frente/trás do modelo</label><label class="row"><input type="checkbox" id="gup"'+(S.glbUp?' checked':'')+'> Virar ao contrário (cima/baixo)</label>':'<label class="field">Cor da traseira<input type="color" id="back" value="'+S.back+'"></label>');
  if(p==='scene')return '<h3>Cena</h3><div class="chips">'+chip(S.bgm==='auto','data-bg="auto"','Automático')+chip(S.bgm==='solid','data-bg="solid"','Cor sólida')+chip(S.bgm==='studio','data-bg="studio"','Estúdio')+'</div>'+
   '<div class="two"><label class="field">Fundo<input type="color" id="bg" value="'+S.bg+'"></label><label class="field">Texto<input type="color" id="fg" value="'+S.fg+'"></label></div>'+
@@ -464,8 +464,10 @@ function bind(p){
  if(p==='upload'){const a=q('#f1'),b=q('#f2');a.onchange=()=>readImg(a.files[0],'img1');if(b)b.onchange=()=>readImg(b.files[0],'img2')}
  if(p==='device'){
   qa('[data-dev]').forEach(b=>b.onclick=async()=>{const d=b.dataset.dev;
-   if(d==='model'){try{toast('A carregar modelo…');const buf=await (await fetch(window.__HAS_MODEL)).arrayBuffer();await setGlb(buf,'iPhone 15 Pro');toast('Modelo carregado.')}catch(e){glbErr(e)}}
-   else S.dev=d;redo()});
+   S.dev=d;redo()});
+  qa('[data-model]').forEach(b=>b.onclick=async()=>{const m=MODELS[+b.dataset.model];
+   try{toast('A carregar '+m.name+'…');const rs=await fetch('models/'+m.file);if(!rs.ok)throw new Error('ficheiro não encontrado: models/'+m.file);
+    S.glbFlip=!!m.flip;S.glbUp=!!m.up;await setGlb(await rs.arrayBuffer(),m.name);toast(m.name+' carregado.');redo()}catch(e){glbErr(e)}});
   q('#glbf').onchange=async e=>{const f=e.target.files[0];if(!f)return;toast('A carregar modelo…');try{await setGlb(await f.arrayBuffer(),f.name);redo()}catch(err){glbErr(err)}};
   const fl=q('#gflip'),up=q('#gup'),bk=q('#back');
   if(fl)fl.onchange=()=>S.glbFlip=fl.checked;if(up)up.onchange=()=>S.glbUp=up.checked;if(bk)bk.oninput=()=>S.back=bk.value}
