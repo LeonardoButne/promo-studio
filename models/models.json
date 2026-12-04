@@ -4,5 +4,11 @@
     "file": "iPhone17pro.glb",
     "flip": false,
     "up": false
+  },
+  {
+    "name": "Samsung",
+    "file": "Samsung.glb",
+    "flip": false,
+    "up": false
   }
 ]
